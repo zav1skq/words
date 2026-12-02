@@ -172,6 +172,7 @@ a{color:var(--cyan)}
   <button data-v="add"><span>➕</span>ДОБАВИТЬ</button>
 </div></nav>
 
+<script src="stories.js"></script>
 <script>
 (function(){
 'use strict';
@@ -260,6 +261,15 @@ function mk(en,ru,ex,i){return {id:'c'+Date.now().toString(36)+(i??Math.random()
 function load(){try{const r=localStorage.getItem(KEY);if(r){const d=JSON.parse(r);if(d&&d.cards)return d}}catch(e){}return fresh()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}}
 db=load();
+(function(){
+  db.bookSeen=db.bookSeen||[];
+  (window.BOOK||[]).forEach(s=>{
+    if(db.bookSeen.includes(s.id))return;
+    db.stories.push({id:s.id,title:s.title,text:s.text,genre:s.genre,level:s.level});
+    (s.words||[]).slice().reverse().forEach((w,i)=>{if(!exists(w[0]))db.cards.unshift(mk(w[0],w[1],w[2],'b'+s.id+i))});
+    db.bookSeen.push(s.id);
+  });
+})();
 
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1600)}
 function speak(w){try{const u=new SpeechSynthesisUtterance(w);u.lang='en-US';u.rate=.9;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
@@ -392,7 +402,7 @@ function renderStories(){
   const l=$('#storyList');l.innerHTML='';
   db.stories.forEach(s=>{
     const it=el('div','it'),w=el('div','w');
-    w.appendChild(el('b',null,s.title));w.appendChild(el('span',null,s.text.split(/\s+/).length+' слов'));
+    w.appendChild(el('b',null,s.title));w.appendChild(el('span',null,(s.genre?s.genre+' · ':'')+(s.level?s.level+' · ':'')+s.text.split(/\s+/).length+' слов'));
     const x=el('button','x','✕');x.onclick=e=>{e.stopPropagation();if(confirm('Удалить текст?')){db.stories=db.stories.filter(k=>k!==s);save();renderStories()}};
     it.append(w,x);it.onclick=()=>openStory(s);l.appendChild(it);
   });
@@ -403,6 +413,12 @@ $('#stAdd').onclick=()=>{
   db.stories.push({id:'s'+Date.now(),title:t,text:x});save();
   $('#stTitle').value=$('#stText').value='';renderStories();toast('Сохранено ✔');
 };
+function findCard(map,w){
+  w=w.toLowerCase();
+  const v=[w,w.replace(/(ing|ed|es|s|d)$/,''),w.replace(/(ing|ed)$/,'').replace(/(.)\1$/,'$1'),w.replace(/ing$/,'e')];
+  for(const k of v){if(map[k])return map[k]}
+  return null;
+}
 function openStory(s){
   $('#readList').classList.add('hide');$('#readView').classList.remove('hide');
   $('#rTitle').textContent=s.title;
@@ -410,7 +426,7 @@ function openStory(s){
   const map={};db.cards.forEach(c=>map[c.en.toLowerCase()]=c);
   s.text.split(/([A-Za-z]+(?:'[A-Za-z]+)?)/).forEach(p=>{
     if(/^[A-Za-z]/.test(p)){
-      const sp=el('span','w',p),c=map[p.toLowerCase()];
+      const sp=el('span','w',p),c=findCard(map,p);
       if(c)sp.classList.add(!c.isNew&&c.int>=21?'known':'has');
       sp.onclick=()=>openSheet(p);box.appendChild(sp);
     }else box.appendChild(document.createTextNode(p));
@@ -422,7 +438,10 @@ let sheetWord='';
 function openSheet(w){
   sheetWord=w;$('#shW').textContent=w;$('#shRu').value='';
   $('#shTr').href='https://translate.google.com/?sl=en&tl=ru&text='+encodeURIComponent(w)+'&op=translate';
-  $('#shEx').textContent='';$('#sheet').classList.add('on');speak(w);
+  const map={};db.cards.forEach(c=>map[c.en.toLowerCase()]=c);const fc=findCard(map,w);
+  $('#shEx').textContent=fc?'Уже в карточках: '+fc.en+' — '+fc.ru:'';
+  if(fc)$('#shRu').value=fc.ru;
+  $('#sheet').classList.add('on');speak(w);
 }
 function closeSheet(){$('#sheet').classList.remove('on')}
 $('#shClose').onclick=closeSheet;
