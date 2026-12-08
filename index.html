@@ -272,7 +272,29 @@ db=load();
 })();
 
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1600)}
-function speak(w){try{const u=new SpeechSynthesisUtterance(w);u.lang='en-US';u.rate=.9;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+/* озвучка: Chrome запрещает речь до первого касания, поэтому автоозвучка включается после него */
+let armed=false,voices=[];
+function loadVoices(){try{voices=speechSynthesis.getVoices()||[]}catch(e){}}
+loadVoices();
+try{speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){}
+['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{armed=true},{capture:true,passive:true}));
+function pickVoice(){
+  const en=voices.filter(v=>/^en([-_]|$)/i.test(v.lang));
+  return en.find(v=>/en[-_]US/i.test(v.lang)&&v.localService)||en.find(v=>/en[-_]US/i.test(v.lang))||en[0]||null;
+}
+function speak(w,manual){
+  if(!('speechSynthesis' in window)){if(manual)toast('Браузер не умеет озвучку');return}
+  if(!armed&&!manual)return;
+  try{
+    let delay=0;
+    if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();delay=70}
+    const u=new SpeechSynthesisUtterance(w);u.lang='en-US';u.rate=.9;
+    loadVoices();const v=pickVoice();if(v)u.voice=v;
+    else if(manual&&voices.length)toast('В браузере нет английского голоса');
+    u.onerror=e=>{if(manual&&e.error!=='canceled'&&e.error!=='interrupted')toast('Озвучка недоступна: '+e.error)};
+    setTimeout(()=>{try{speechSynthesis.speak(u)}catch(e){}},delay);
+  }catch(e){}
+}
 
 /* ---------- SM-2 ---------- */
 function next(c,q){ // q: 0 again,1 hard,2 good,3 easy
@@ -313,7 +335,7 @@ function renderStudy(){
   }
   const c=el('div','card');
   c.appendChild(el('div','tag',cur.isNew?'NEW':'REVIEW'));
-  const sp=el('button','spk','🔊');sp.onclick=e=>{e.stopPropagation();speak(cur.en)};c.appendChild(sp);
+  const sp=el('button','spk','🔊');sp.onclick=e=>{e.stopPropagation();speak(cur.en,true)};c.appendChild(sp);
   c.appendChild(el('div','en',cur.en));
   if(cur.ex)c.appendChild(el('div','ex','“'+cur.ex+'”'));
   const ru=el('div','ru hide',cur.ru);ru.id='ruBox';c.appendChild(ru);
@@ -357,7 +379,7 @@ function renderWords(){
   arr.slice(0,300).forEach(c=>{
     const it=el('div','it'),w=el('div','w');
     w.appendChild(el('b',null,c.en));w.appendChild(el('span',null,c.ru));
-    w.onclick=()=>speak(c.en);
+    w.onclick=()=>speak(c.en,true);
     const b=badge(c);const bd=el('span','badge '+b[1],b[0]);
     const x=el('button','x','✕');x.onclick=()=>{if(confirm('Удалить «'+c.en+'»?')){db.cards=db.cards.filter(k=>k!==c);save();renderWords();counts()}};
     it.append(w,bd,x);l.appendChild(it);
@@ -441,11 +463,11 @@ function openSheet(w){
   const map={};db.cards.forEach(c=>map[c.en.toLowerCase()]=c);const fc=findCard(map,w);
   $('#shEx').textContent=fc?'Уже в карточках: '+fc.en+' — '+fc.ru:'';
   if(fc)$('#shRu').value=fc.ru;
-  $('#sheet').classList.add('on');speak(w);
+  $('#sheet').classList.add('on');speak(w,true);
 }
 function closeSheet(){$('#sheet').classList.remove('on')}
 $('#shClose').onclick=closeSheet;
-$('#shSpk').onclick=()=>speak(sheetWord);
+$('#shSpk').onclick=()=>speak(sheetWord,true);
 $('#shAdd').onclick=()=>{
   const ru=$('#shRu').value.trim();
   if(!ru){toast('Впиши перевод');return}
